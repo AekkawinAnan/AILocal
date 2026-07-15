@@ -71,6 +71,7 @@ loadBtn.addEventListener("click", loadModel);
 async function loadModel() {
   const modelId = modelSelect.value;
   const task = modelSelect.selectedOptions[0]?.dataset.task || "text-generation";
+  const dtype = modelSelect.selectedOptions[0]?.dataset.dtype || null;
   if (currentModel === modelId && generator) return;
 
   // Switching to a different model: reload the page so the WebGPU device is
@@ -115,7 +116,8 @@ async function loadModel() {
         }
       },
     };
-    if (task === "text-generation") pipeOpts.dtype = "q4f16";
+    if (task === "text-generation" && dtype) pipeOpts.dtype = dtype;
+    else if (task === "text-generation") pipeOpts.dtype = "q4f16";
 
     generator = await pipeline(task, modelId, pipeOpts);
     currentModel = modelId;
