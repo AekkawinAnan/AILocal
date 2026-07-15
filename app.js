@@ -158,7 +158,7 @@ async function send() {
   try {
     let reply;
     if (currentTask === "translation") {
-      const out = await generator(text, { max_new_tokens: 256 });
+      const out = await generator(text, { max_new_tokens: 1024 });
       const first = Array.isArray(out) ? out[0] : out;
       reply = (first.translation_text ?? "").trim();
     } else {
@@ -181,7 +181,7 @@ async function send() {
       });
 
       const output = await generator(messages, {
-        max_new_tokens: 256,
+        max_new_tokens: 1024,
         do_sample: true,
         temperature: 0.6,
         top_p: 0.9,
