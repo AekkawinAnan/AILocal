@@ -16,6 +16,7 @@ const statusEl = document.getElementById("status");
 
 let generator = null;
 let currentModel = null;
+let currentTask = null;
 let busy = false;
 
 const messages = [
@@ -65,6 +66,7 @@ loadBtn.addEventListener("click", loadModel);
 
 async function loadModel() {
   const modelId = modelSelect.value;
+  const task = modelSelect.selectedOptions[0]?.dataset.task || "text-generation";
   if (currentModel === modelId && generator) return;
 
   if (generator) {
@@ -82,6 +84,7 @@ async function loadModel() {
     }
     generator = null;
     currentModel = null;
+    currentTask = null;
   }
 
   loadBtn.disabled = true;
@@ -89,18 +92,24 @@ async function loadModel() {
   const progressEl = addMessage("bot", `⏳ กำลังโหลดโมเดล ${modelId}\n(ครั้งแรกอาจใช้เวลาตามขนาดโมเดล จากนั้นจะถูกเก็บในแคชสำหรับใช้งานออฟไลน์)`);
 
   try {
-    generator = await pipeline("text-generation", modelId, {
+    const pipeOpts = {
       device: "webgpu",
-      dtype: "q4f16",
       progress_callback: (p) => {
         if (p.status === "progress" && p.file) {
           const pct = ((p.loaded / p.total) * 100).toFixed(0);
           progressEl.textContent = `⏳ กำลังโหลด ${p.file}: ${pct}%`;
         }
       },
-    });
+    };
+    if (task === "text-generation") pipeOpts.dtype = "q4f16";
+
+    generator = await pipeline(task, modelId, pipeOpts);
     currentModel = modelId;
-    progressEl.textContent = `✅ โหลดโมเดลเสร็จแล้ว พิมพ์คุยได้เลย`;
+    currentTask = task;
+    progressEl.textContent =
+      task === "translation"
+        ? `✅ โหลดโมเดลแปลเสร็จแล้ว พิมพ์ข้อความภาษาไทยเพื่อแปลเป็นอังกฤษ`
+        : `✅ โหลดโมเดลเสร็จแล้ว พิมพ์คุยได้เลย`;
     setStatus("พร้อมใช้งาน (ออฟไลน์ได้)");
     sendBtn.disabled = false;
   } catch (err) {
@@ -130,38 +139,46 @@ async function send() {
   setBusy(true);
   setStatus("กำลังคิด...");
 
-  let acc = "";
-  let promptText = "";
-  const streamer = new TextStreamer(generator.tokenizer, {
-    skip_prompt: true,
-    skip_special_tokens: true,
-    callback_function: (t) => {
-      acc += t;
-      const shown = acc.startsWith(promptText) ? acc.slice(promptText.length) : acc;
-      botBody.textContent = shown;
-      chatEl.scrollTop = chatEl.scrollHeight;
-    },
-  });
-
   try {
-    promptText = generator.tokenizer.apply_chat_template(messages, {
-      add_generation_prompt: true,
-      tokenize: false,
-    });
+    let reply;
+    if (currentTask === "translation") {
+      const out = await generator(text, { max_new_tokens: 256 });
+      const first = Array.isArray(out) ? out[0] : out;
+      reply = (first.translation_text ?? "").trim();
+    } else {
+      let acc = "";
+      let promptText = "";
+      const streamer = new TextStreamer(generator.tokenizer, {
+        skip_prompt: true,
+        skip_special_tokens: true,
+        callback_function: (t) => {
+          acc += t;
+          const shown = acc.startsWith(promptText) ? acc.slice(promptText.length) : acc;
+          botBody.textContent = shown;
+          chatEl.scrollTop = chatEl.scrollHeight;
+        },
+      });
 
-    const output = await generator(messages, {
-      max_new_tokens: 256,
-      do_sample: true,
-      temperature: 0.6,
-      top_p: 0.9,
-      repetition_penalty: 1.2,
-      streamer,
-    });
+      promptText = generator.tokenizer.apply_chat_template(messages, {
+        add_generation_prompt: true,
+        tokenize: false,
+      });
 
-    const raw = output[0].generated_text;
-    const reply =
-      (Array.isArray(raw) ? raw.at(-1).content : raw.slice(promptText.length)).trim() ||
-      acc.trim();
+      const output = await generator(messages, {
+        max_new_tokens: 256,
+        do_sample: true,
+        temperature: 0.6,
+        top_p: 0.9,
+        repetition_penalty: 1.2,
+        streamer,
+      });
+
+      const raw = output[0].generated_text;
+      reply =
+        (Array.isArray(raw) ? raw.at(-1).content : raw.slice(promptText.length)).trim() ||
+        acc.trim();
+    }
+
     botBody.textContent = reply;
     messages.push({ role: "assistant", content: reply });
   } catch (err) {
