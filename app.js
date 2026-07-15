@@ -67,6 +67,23 @@ async function loadModel() {
   const modelId = modelSelect.value;
   if (currentModel === modelId && generator) return;
 
+  if (generator) {
+    try {
+      if (typeof generator.dispose === "function") {
+        await generator.dispose();
+      } else if (generator.model && typeof generator.model.dispose === "function") {
+        await generator.model.dispose();
+      }
+      if (generator.processor && typeof generator.processor.dispose === "function") {
+        await generator.processor.dispose();
+      }
+    } catch (e) {
+      console.warn("ปลดโมเดลเก่าไม่สำเร็จ:", e);
+    }
+    generator = null;
+    currentModel = null;
+  }
+
   loadBtn.disabled = true;
   setStatus("กำลังโหลดโมเดล...");
   const progressEl = addMessage("bot", `⏳ กำลังโหลดโมเดล ${modelId}\n(ครั้งแรกอาจใช้เวลาตามขนาดโมเดล จากนั้นจะถูกเก็บในแคชสำหรับใช้งานออฟไลน์)`);
