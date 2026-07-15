@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offline AI Chat (Transformers.js)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">🤖 Offline AI Chat</div>
+    <div class="model-info">
+      <select id="model-select" title="เลือกโมเดล">
+        <option value="onnx-community/Qwen2.5-0.5B-Instruct">Qwen2.5 0.5B (เร็ว, เบา)</option>
+        <option value="onnx-community/Qwen2.5-1.5B-Instruct">Qwen2.5 1.5B (ฉลาดขึ้น)</option>
+        <option value="HuggingFaceTB/SmolLM2-1.7B-Instruct">SmolLM2 1.7B</option>
+        <option value="onnx-community/Llama-3.2-1B-Instruct">Llama 3.2 1B</option>
+      </select>
+      <button id="load-btn">โหลดโมเดล</button>
+      <span id="status" class="status">ยังไม่ได้โหลด</span>
+    </div>
+  </header>
+
+  <main id="chat" class="chat"></main>
+
+  <footer class="composer">
+    <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ... (Enter เพื่อส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
+    <button id="send-btn">ส่ง</button>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

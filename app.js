@@ -1,0 +1,164 @@
+import {
+  pipeline,
+  TextStreamer,
+  env,
+} from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.0";
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+const chatEl = document.getElementById("chat");
+const inputEl = document.getElementById("input");
+const sendBtn = document.getElementById("send-btn");
+const loadBtn = document.getElementById("load-btn");
+const modelSelect = document.getElementById("model-select");
+const statusEl = document.getElementById("status");
+
+let generator = null;
+let currentModel = null;
+let busy = false;
+
+const messages = [
+  { role: "system", content: "You are a helpful AI assistant. Reply concisely and in the same language the user writes in." },
+];
+
+function addMessage(role, text = "") {
+  const wrap = document.createElement("div");
+  wrap.className = `msg ${role}`;
+  const roleEl = document.createElement("div");
+  roleEl.className = "role";
+  roleEl.textContent = role === "user" ? "คุณ" : "AI";
+  const body = document.createElement("div");
+  body.className = "body";
+  body.textContent = text;
+  wrap.appendChild(roleEl);
+  wrap.appendChild(body);
+  chatEl.appendChild(wrap);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return body;
+}
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+function setBusy(state) {
+  busy = state;
+  sendBtn.disabled = state;
+  inputEl.disabled = state;
+}
+
+inputEl.addEventListener("input", () => {
+  inputEl.style.height = "auto";
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
+});
+
+inputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+sendBtn.addEventListener("click", send);
+loadBtn.addEventListener("click", loadModel);
+
+async function loadModel() {
+  const modelId = modelSelect.value;
+  if (currentModel === modelId && generator) return;
+
+  loadBtn.disabled = true;
+  setStatus("กำลังโหลดโมเดล...");
+  const progressEl = addMessage("bot", `⏳ กำลังโหลดโมเดล ${modelId}\n(ครั้งแรกอาจใช้เวลาตามขนาดโมเดล จากนั้นจะถูกเก็บในแคชสำหรับใช้งานออฟไลน์)`);
+
+  try {
+    generator = await pipeline("text-generation", modelId, {
+      device: "webgpu",
+      dtype: "q4f16",
+      progress_callback: (p) => {
+        if (p.status === "progress" && p.file) {
+          const pct = ((p.loaded / p.total) * 100).toFixed(0);
+          progressEl.textContent = `⏳ กำลังโหลด ${p.file}: ${pct}%`;
+        }
+      },
+    });
+    currentModel = modelId;
+    progressEl.textContent = `✅ โหลดโมเดลเสร็จแล้ว พิมพ์คุยได้เลย`;
+    setStatus("พร้อมใช้งาน (ออฟไลน์ได้)");
+    sendBtn.disabled = false;
+  } catch (err) {
+    console.error(err);
+    progressEl.textContent = `❌ โหลดไม่สำเร็จ: ${err.message}\nลองโมเดลอื่น หรือตรวจสอบการเชื่อมต่ออินเทอร์เน็ตครั้งแรก`;
+    setStatus("โหลดไม่สำเร็จ");
+  } finally {
+    loadBtn.disabled = false;
+  }
+}
+
+async function send() {
+  const text = inputEl.value.trim();
+  if (!text || busy) return;
+  if (!generator) {
+    setStatus("กรุณากด 'โหลดโมเดล' ก่อน");
+    return;
+  }
+
+  inputEl.value = "";
+  inputEl.style.height = "auto";
+
+  addMessage("user", text);
+  messages.push({ role: "user", content: text });
+
+  const botBody = addMessage("bot", "");
+  setBusy(true);
+  setStatus("กำลังคิด...");
+
+  let acc = "";
+  let promptText = "";
+  const streamer = new TextStreamer(generator.tokenizer, {
+    skip_prompt: true,
+    skip_special_tokens: true,
+    callback_function: (t) => {
+      acc += t;
+      const shown = acc.startsWith(promptText) ? acc.slice(promptText.length) : acc;
+      botBody.textContent = shown;
+      chatEl.scrollTop = chatEl.scrollHeight;
+    },
+  });
+
+  try {
+    promptText = generator.tokenizer.apply_chat_template(messages, {
+      add_generation_prompt: true,
+      tokenize: false,
+    });
+
+    const output = await generator(messages, {
+      max_new_tokens: 256,
+      do_sample: true,
+      temperature: 0.6,
+      top_p: 0.9,
+      repetition_penalty: 1.2,
+      streamer,
+    });
+
+    const raw = output[0].generated_text;
+    const reply =
+      (Array.isArray(raw) ? raw.at(-1).content : raw.slice(promptText.length)).trim() ||
+      acc.trim();
+    botBody.textContent = reply;
+    messages.push({ role: "assistant", content: reply });
+  } catch (err) {
+    console.error(err);
+    botBody.textContent = `❌ เกิดข้อผิดพลาด: ${err.message}`;
+  } finally {
+    setBusy(false);
+    setStatus("พร้อมใช้งาน (ออฟไลน์ได้)");
+    inputEl.focus();
+  }
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
