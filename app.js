@@ -23,6 +23,9 @@ const messages = [
   { role: "system", content: "You are a helpful AI assistant. Reply concisely and in the same language the user writes in." },
 ];
 
+const PENDING_MODEL_KEY = "aichat.pendingModel";
+const CHAT_HISTORY_KEY = "aichat.history";
+
 function addMessage(role, text = "") {
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
@@ -47,6 +50,7 @@ function setBusy(state) {
   busy = state;
   sendBtn.disabled = state;
   inputEl.disabled = state;
+  loadBtn.disabled = state;
 }
 
 inputEl.addEventListener("input", () => {
@@ -68,6 +72,16 @@ async function loadModel() {
   const modelId = modelSelect.value;
   const task = modelSelect.selectedOptions[0]?.dataset.task || "text-generation";
   if (currentModel === modelId && generator) return;
+
+  // Switching to a different model: reload the page so the WebGPU device is
+  // recreated cleanly. In this transformers.js version, disposing a model does
+  // not reliably free GPU memory, so a second model fails to allocate buffers.
+  if (currentModel && currentModel !== modelId) {
+    sessionStorage.setItem(PENDING_MODEL_KEY, modelId);
+    sessionStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(messages));
+    location.reload();
+    return;
+  }
 
   if (generator) {
     try {
@@ -196,3 +210,23 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   });
 }
+
+function restorePendingModel() {
+  const pending = sessionStorage.getItem(PENDING_MODEL_KEY);
+  if (!pending) return;
+  sessionStorage.removeItem(PENDING_MODEL_KEY);
+
+  const history = JSON.parse(sessionStorage.getItem(CHAT_HISTORY_KEY) || "[]");
+  sessionStorage.removeItem(CHAT_HISTORY_KEY);
+
+  messages.length = 0;
+  for (const m of history) {
+    messages.push(m);
+    if (m.role !== "system") addMessage(m.role, m.content);
+  }
+
+  modelSelect.value = pending;
+  loadModel();
+}
+
+restorePendingModel();
